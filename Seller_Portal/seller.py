@@ -883,7 +883,6 @@ def get_riders():
                 r.rider_id
             FROM riders r
             WHERE r.status = 'Approved'
-              AND r.verification_submitted = 1
               AND NOT EXISTS (
                   SELECT 1
                   FROM seller_riders sr
