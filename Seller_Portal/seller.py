@@ -858,6 +858,7 @@ def seller_orders():
 
 # ================= RIDER MANAGEMENT =================
 
+
 @app.route("/api/seller/riders", methods=["GET"])
 @seller_required
 def get_riders():
@@ -865,19 +866,78 @@ def get_riders():
     cursor = connection.cursor(dictionary=True)
 
     try:
+        seller_id = get_seller_id()
+
+        # Create a mapping for every approved and verified
+        # Rider Portal rider who is not yet mapped to this seller.
         cursor.execute("""
-            SELECT *
-            FROM seller_riders
-            WHERE seller_id = %s
-            ORDER BY id DESC
-        """, (get_seller_id(),))
+            INSERT INTO seller_riders
+                (seller_id, rider_name, phone, vehicle_number,
+                 availability, source_rider_id)
+            SELECT
+                %s,
+                r.full_name,
+                r.phone,
+                r.vehicle_number,
+                'Available',
+                r.rider_id
+            FROM riders r
+            WHERE r.status = 'Approved'
+              AND r.verification_submitted = 1
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM seller_riders sr
+                  WHERE sr.seller_id = %s
+                    AND sr.source_rider_id = r.rider_id
+              )
+        """, (seller_id, seller_id))
+
+        connection.commit()
+
+        # Show this seller's riders, but calculate availability
+        # globally across all sellers.
+        cursor.execute("""
+            SELECT
+                sr.id,
+                sr.seller_id,
+                sr.rider_name,
+                sr.phone,
+                sr.vehicle_number,
+                sr.vehicle_type,
+                sr.photo,
+                sr.source_rider_id,
+
+                CASE
+                    WHEN sr.source_rider_id IS NOT NULL
+                     AND EXISTS (
+                        SELECT 1
+                        FROM seller_riders other_sr
+                        JOIN rider_assignments ra
+                          ON ra.rider_id = other_sr.id
+                        WHERE other_sr.source_rider_id = sr.source_rider_id
+                          AND ra.delivery_status NOT IN
+                              ('Delivered', 'Rejected', 'Cancelled')
+                     )
+                    THEN 'Busy'
+
+                    WHEN sr.source_rider_id IS NOT NULL
+                    THEN 'Available'
+
+                    ELSE sr.availability
+                END AS availability
+
+            FROM seller_riders sr
+            WHERE sr.seller_id = %s
+            ORDER BY sr.id DESC
+        """, (seller_id,))
 
         rows = cursor.fetchall()
         return jsonify({"riders": rows})
 
-    except MySQLError as error:
-        print("Get riders error:", error)
-        return jsonify({"error": "Unable to load riders."}), 500
+    except Exception as e:
+        connection.rollback()
+        print("GET RIDERS ERROR:", e)
+        return jsonify({"error": "Unable to load riders"}), 500
 
     finally:
         cursor.close()
