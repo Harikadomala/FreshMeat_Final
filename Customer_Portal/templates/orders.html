@@ -80,34 +80,41 @@
                             {% endif %}
                         </div>
 
-                        <!-- SELLER INVOICE SECTION - ADDED -->
+                        <!-- SELLER INVOICE SECTION -->
                         <div class="col-12 mt-3">
 
-                            {% set order_invoices = seller_invoices | selectattr('order_id', 'equalto', o['id']) | list %}
+                            {% set ns = namespace(has_invoice=false) %}
 
-                            {% if order_invoices %}
-                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                            {% for invoice in seller_invoices %}
+                                {% if invoice['order_id']|int == o['id']|int %}
 
-                                <strong class="text-brand-green">
-                                    <i class="fas fa-file-invoice me-1"></i> Seller Invoices:
-                                </strong>
+                                    {% set ns.has_invoice = true %}
 
-                                {% for invoice in order_invoices %}
-                                <a href="{{ url_for(
-                                    'download_seller_invoice',
-                                    order_id=invoice['order_id'],
-                                    seller_id=invoice['seller_id']
-                                ) }}"
-                                   class="btn btn-outline-success btn-sm fw-bold">
+                                    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
 
-                                    <i class="fas fa-download me-1"></i>
-                                    {{ invoice['shop_name'] }} Invoice
+                                        <strong class="text-brand-green">
+                                            <i class="fas fa-file-invoice me-1"></i>
+                                            Seller Invoice:
+                                        </strong>
 
-                                </a>
-                                {% endfor %}
+                                        <a href="{{ url_for(
+                                            'download_seller_invoice',
+                                            order_id=invoice['order_id'],
+                                            seller_id=invoice['seller_id']
+                                        ) }}"
+                                           class="btn btn-outline-success btn-sm fw-bold">
 
-                            </div>
-                            {% else %}
+                                            <i class="fas fa-download me-1"></i>
+                                            Download {{ invoice['shop_name'] }} Invoice
+
+                                        </a>
+
+                                    </div>
+
+                                {% endif %}
+                            {% endfor %}
+
+                            {% if not ns.has_invoice %}
                             <p class="small text-brand-muted mb-0">
                                 <i class="fas fa-clock me-1"></i>
                                 Seller invoice will appear here once generated.
