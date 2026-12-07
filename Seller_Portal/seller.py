@@ -1033,6 +1033,168 @@ def add_rider():
         connection.close()
 
 
+# ---------------- GENERATE SELLER INVOICE ----------------
+
+@app.route(
+    "/api/seller/orders/<int:order_id>/generate-invoice",
+    methods=["POST"]
+)
+@seller_required
+def generate_seller_invoice(order_id):
+    connection = get_db()
+    cursor = connection.cursor(dictionary=True)
+    seller_id = get_seller_id()
+
+    try:
+        connection.start_transaction()
+
+        # Verify that this order contains products belonging to this seller
+        cursor.execute("""
+            SELECT
+                id,
+                customer_name,
+                customer_phone,
+                customer_address
+            FROM orders
+            WHERE id = %s
+            FOR UPDATE
+        """, (order_id,))
+
+        order = cursor.fetchone()
+
+        if not order:
+            connection.rollback()
+            return jsonify({"error": "Order not found."}), 404
+
+        # Fetch ONLY this seller's products from the order
+        cursor.execute("""
+            SELECT
+                oi.id AS order_item_id,
+                oi.product_id,
+                p.name AS product_name,
+                oi.quantity,
+                oi.price AS unit_price,
+                (oi.quantity * oi.price) AS line_total
+            FROM order_items oi
+            JOIN products p ON p.id = oi.product_id
+            WHERE oi.order_id = %s
+              AND oi.seller_id = %s
+            ORDER BY oi.id
+        """, (order_id, seller_id))
+
+        items = cursor.fetchall()
+
+        if not items:
+            connection.rollback()
+            return jsonify({
+                "error": "No products belonging to your shop were found."
+            }), 404
+
+        # Check whether an invoice already exists
+        cursor.execute("""
+            SELECT id, invoice_number, subtotal
+            FROM seller_invoices
+            WHERE seller_id = %s AND order_id = %s
+        """, (seller_id, order_id))
+
+        existing_invoice = cursor.fetchone()
+
+        if existing_invoice:
+            connection.rollback()
+            return jsonify({
+                "message": "Invoice already generated.",
+                "invoice_id": existing_invoice["id"],
+                "invoice_number": existing_invoice["invoice_number"],
+                "subtotal": str(existing_invoice["subtotal"])
+            })
+
+        # Calculate subtotal using only this seller's products
+        cursor.execute("""
+            SELECT COALESCE(SUM(quantity * price), 0) AS subtotal
+            FROM order_items
+            WHERE order_id = %s AND seller_id = %s
+        """, (order_id, seller_id))
+
+        subtotal = cursor.fetchone()["subtotal"]
+
+        invoice_number = f"FM-{seller_id}-{order_id}"
+
+        # Save invoice details
+        cursor.execute("""
+            INSERT INTO seller_invoices (
+                invoice_number,
+                seller_id,
+                order_id,
+                customer_name,
+                customer_phone,
+                customer_address,
+                subtotal
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, (
+            invoice_number,
+            seller_id,
+            order_id,
+            order["customer_name"],
+            order["customer_phone"],
+            order["customer_address"],
+            subtotal
+        ))
+
+        invoice_id = cursor.lastrowid
+
+        # Save invoice product details
+        cursor.executemany("""
+            INSERT INTO seller_invoice_items (
+                invoice_id,
+                order_item_id,
+                product_id,
+                product_name,
+                quantity,
+                unit_price,
+                line_total
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, [
+            (
+                invoice_id,
+                item["order_item_id"],
+                item["product_id"],
+                item["product_name"],
+                item["quantity"],
+                item["unit_price"],
+                item["line_total"]
+            )
+            for item in items
+        ])
+
+        connection.commit()
+
+        return jsonify({
+            "message": "Invoice generated successfully.",
+            "invoice_id": invoice_id,
+            "invoice_number": invoice_number,
+            "subtotal": str(subtotal)
+        }), 201
+
+    except MySQLError as error:
+        connection.rollback()
+        print("Generate invoice error:", error)
+        return jsonify({
+            "error": "Unable to generate invoice."
+        }), 500
+
+    except Exception as error:
+        connection.rollback()
+        print("Unexpected invoice error:", error)
+        return jsonify({
+            "error": "Unable to generate invoice."
+        }), 500
+
+    finally:
+        cursor.close()
+        connection.close()
+
 # ---------------- ACCEPT SELLER ORDER ----------------
 
 @app.route("/api/seller/orders/<int:order_id>/accept", methods=["POST"])
