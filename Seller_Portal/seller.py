@@ -225,6 +225,42 @@ def setup_database():
             FOREIGN KEY (order_id) REFERENCES orders(id)
         )
     """)
+    
+    # Seller invoice records
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS seller_invoices (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            invoice_number VARCHAR(100) NOT NULL UNIQUE,
+            seller_id BIGINT NOT NULL,
+            order_id BIGINT NOT NULL,
+            customer_name VARCHAR(255) NOT NULL,
+            customer_phone VARCHAR(20),
+            customer_address TEXT,
+            subtotal DECIMAL(10,2) NOT NULL DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY unique_seller_invoice (seller_id, order_id),
+            FOREIGN KEY (seller_id) REFERENCES sellers(id),
+            FOREIGN KEY (order_id) REFERENCES orders(id)
+        )
+    """)
+
+    # Individual products included in each seller invoice
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS seller_invoice_items (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            invoice_id BIGINT NOT NULL,
+            order_item_id BIGINT NOT NULL,
+            product_id BIGINT NOT NULL,
+            product_name VARCHAR(255) NOT NULL,
+            quantity DECIMAL(10,2) NOT NULL,
+            unit_price DECIMAL(10,2) NOT NULL,
+            line_total DECIMAL(10,2) NOT NULL,
+            FOREIGN KEY (invoice_id) REFERENCES seller_invoices(id),
+            FOREIGN KEY (order_item_id) REFERENCES order_items(id),
+            FOREIGN KEY (product_id) REFERENCES products(id)
+        )
+    """)
+
 
     connection.commit()
     cursor.close()
