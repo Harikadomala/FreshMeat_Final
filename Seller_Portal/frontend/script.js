@@ -1127,6 +1127,12 @@ async function loadOrders() {
                 `;
 
             }
+                        actionHTML += `
+                <button class="primary-btn"
+                        onclick="generateSellerInvoice(${order.id})">
+                    Generate Invoice
+                </button>
+            `;
 
             return `
                 <tr>
@@ -1167,7 +1173,25 @@ async function loadOrders() {
 
 }
 
+async function generateSellerInvoice(orderId) {
+    try {
+        const result = await apiRequest(
+            `${API.orders}/${orderId}/generate-invoice`,
+            {
+                method: "POST"
+            }
+        );
 
+        alert(
+            `${result.message}\n` +
+            `Invoice: ${result.invoice_number}\n` +
+            `Subtotal: ₹${Number(result.subtotal).toFixed(2)}`
+        );
+
+    } catch (error) {
+        alert(error.message);
+    }
+}
 
 // ======================================================
 // CUSTOMER RETURNS
