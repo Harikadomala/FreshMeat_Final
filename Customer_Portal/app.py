@@ -1237,6 +1237,79 @@ def orders():
         return redirect(url_for('products'))
 
 
+# ---------------- CUSTOMER SELLER INVOICE ----------------
+
+@app.route('/orders/<int:order_id>/invoice/<int:seller_id>')
+@login_required
+def download_seller_invoice(order_id, seller_id):
+    conn = get_db()
+
+    try:
+        # Verify the logged-in customer's mobile number
+        customer = conn.execute(
+            'SELECT mobile FROM users WHERE id = ?',
+            (session['user_id'],)
+        ).fetchone()
+
+        if not customer:
+            return "Customer account not found.", 404
+
+        # Verify that this invoice belongs to this customer's order
+        invoice = conn.execute(
+            '''
+            SELECT
+                si.id,
+                si.invoice_number,
+                si.order_id,
+                si.seller_id,
+                si.customer_name,
+                si.customer_phone,
+                si.customer_address,
+                si.subtotal,
+                si.created_at,
+                s.shop_name,
+                s.full_name
+            FROM seller_invoices si
+            JOIN orders o ON o.id = si.order_id
+            JOIN sellers s ON s.id = si.seller_id
+            WHERE si.order_id = ?
+              AND si.seller_id = ?
+              AND o.customer_phone = ?
+            ''',
+            (order_id, seller_id, customer['mobile'])
+        ).fetchone()
+
+        if not invoice:
+            return "Invoice not found.", 404
+
+        # Fetch only the products saved in this seller's invoice
+        items = conn.execute(
+            '''
+            SELECT
+                product_name,
+                quantity,
+                unit_price,
+                line_total
+            FROM seller_invoice_items
+            WHERE invoice_id = ?
+            ORDER BY id
+            ''',
+            (invoice['id'],)
+        ).fetchall()
+
+        return render_template(
+            'invoice.html',
+            invoice=invoice,
+            items=items
+        )
+
+    except Exception as e:
+        print("Customer invoice error:", e)
+        return "Unable to load invoice.", 500
+
+    finally:
+        conn.close()
+
 #Search Suggestions
 @app.route('/api/search-suggestions')
 def search_suggestions():
