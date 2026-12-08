@@ -1206,7 +1206,7 @@ def notifications():
             WHERE LOWER(status) = 'pending'
             ORDER  BY rider_id DESC
             """
-        ).ferchall()
+        ).fetchall()
 
         
 
