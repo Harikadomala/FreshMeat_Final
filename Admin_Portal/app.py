@@ -1196,14 +1196,24 @@ def notifications():
         ).fetchall()
 
         # New pending rider applications
-        pending_riders = conn.execute(
+
+        pending_riders=conn.execute(
             """
-            SELECT *
+            SELECT *,
+                   full_name AS name,
+                   rider_id AS id
             FROM riders
             WHERE LOWER(status) = 'pending'
-            ORDER BY id DESC
+            ORDER  BY rider_id DESC
             """
-        ).fetchall()
+        ).ferchall()
+
+        
+
+
+
+        
+        
 
         analytics = {
             "total": len(rows) + len(pending_sellers) + len(pending_riders),
