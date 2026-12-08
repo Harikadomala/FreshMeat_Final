@@ -60,17 +60,53 @@
 
     <p class="menu-heading">MAIN MENU</p>
 
-    <nav>
-        <a href="{{ url_for('dashboard') }}"><span class="nav-icon">⌂</span> Dashboard</a>
-        <a href="{{ url_for('manage_records', module='customers') }}"><span class="nav-icon">👥</span> Customers</a>
-        <a href="{{ url_for('manage_people', module='sellers') }}"><span class="nav-icon">🏪</span> Sellers</a>
-        <a href="{{ url_for('manage_people', module='riders') }}"><span class="nav-icon">🛵</span> Riders</a>
-        <a href="{{ url_for('manage_records', module='products') }}"><span class="nav-icon">📦</span> Products</a>
-        <a href="{{ url_for('manage_records', module='orders') }}"><span class="nav-icon">🛒</span> Orders</a>
-        <a href="{{ url_for('reports') }}"><span class="nav-icon">📊</span> Reports</a>
-        <a href="{{ url_for('notifications') }}" class="active"><span class="nav-icon">🔔</span> Notifications</a>
-        <a href="{{ url_for('settings') }}"><span class="nav-icon">⚙️</span> Settings</a>
-    </nav>
+    
+<nav>
+    <a href="{{ url_for('dashboard') }}"
+       class="{% if request.endpoint == 'dashboard' %}active{% endif %}">
+        <span class="nav-icon">⌂</span> Dashboard
+    </a>
+
+    <a href="{{ url_for('manage_records', module='customers') }}"
+       class="{% if request.endpoint == 'manage_records' and module == 'customers' or request.endpoint == 'customer_details' %}active{% endif %}">
+        <span class="nav-icon">👥</span> Customers
+    </a>
+
+    <a href="{{ url_for('manage_people', module='sellers') }}"
+       class="{% if request.endpoint == 'manage_people' and module == 'sellers' or request.endpoint == 'person_details' and module == 'sellers' %}active{% endif %}">
+        <span class="nav-icon">🏪</span> Sellers
+    </a>
+
+    <a href="{{ url_for('manage_people', module='riders') }}"
+       class="{% if request.endpoint == 'manage_people' and module == 'riders' or request.endpoint == 'person_details' and module == 'riders' %}active{% endif %}">
+        <span class="nav-icon">🛵</span> Riders
+    </a>
+
+    <a href="{{ url_for('manage_records', module='products') }}"
+       class="{% if request.endpoint == 'manage_records' and module == 'products' %}active{% endif %}">
+        <span class="nav-icon">📦</span> Products
+    </a>
+
+    <a href="{{ url_for('manage_records', module='orders') }}"
+       class="{% if request.endpoint == 'manage_records' and module == 'orders' or request.endpoint == 'order_details' %}active{% endif %}">
+        <span class="nav-icon">🛒</span> Orders
+    </a>
+
+    <a href="{{ url_for('reports') }}"
+       class="{% if request.endpoint == 'reports' %}active{% endif %}">
+        <span class="nav-icon">📊</span> Reports
+    </a>
+
+    <a href="{{ url_for('notifications') }}"
+       class="{% if request.endpoint == 'notifications' %}active{% endif %}">
+        <span class="nav-icon">🔔</span> Notifications
+    </a>
+
+    <a href="{{ url_for('settings') }}"
+       class="{% if request.endpoint == 'settings' %}active{% endif %}">
+        <span class="nav-icon">⚙️</span> Settings
+    </a>
+</nav>
 
     <div class="sidebar-profile">
         <div class="profile-avatar">
