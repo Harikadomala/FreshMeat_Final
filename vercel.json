@@ -28,6 +28,13 @@
       }
     },
     {
+      "source": "/admin/logout",
+      "destination": {
+        "service": "admin_portal",
+        "path": "/admin/logout"
+      }
+    },
+    {
       "source": "/admin",
       "destination": {
         "service": "admin_portal",
@@ -90,16 +97,13 @@
         "path": "/customers/$1"
       }
     },
-    
-   {
-     "source": "/review/(.*)",
-     "destination": {
-    "service": "admin_portal",
-    "path": "/review/$1"
-   }
-  },
-
-    
+    {
+      "source": "/review/(.*)",
+      "destination": {
+        "service": "admin_portal",
+        "path": "/review/$1"
+      }
+    },
     {
       "source": "/rider",
       "destination": {
