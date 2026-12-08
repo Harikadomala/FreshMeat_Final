@@ -1125,7 +1125,6 @@ def reports():
 # NOTIFICATIONS
 # --------------------------------------------------
 
-
 @app.route("/notifications", methods=["GET", "POST"])
 @admin_required
 def notifications():
@@ -1176,6 +1175,7 @@ def notifications():
 
             return redirect(url_for("notifications"))
 
+        # Existing seller broadcast notifications
         rows = conn.execute(
             """
             SELECT n.*, s.shop_name
@@ -1185,12 +1185,34 @@ def notifications():
             """
         ).fetchall()
 
+        # New pending seller applications
+        pending_sellers = conn.execute(
+            """
+            SELECT *
+            FROM sellers
+            WHERE LOWER(status) = 'pending'
+            ORDER BY id DESC
+            """
+        ).fetchall()
+
+        # New pending rider applications
+        pending_riders = conn.execute(
+            """
+            SELECT *
+            FROM riders
+            WHERE LOWER(status) = 'pending'
+            ORDER BY id DESC
+            """
+        ).fetchall()
+
         analytics = {
-            "total": len(rows),
+            "total": len(rows) + len(pending_sellers) + len(pending_riders),
             "all_users": 0,
             "customers": 0,
             "sellers": len(rows),
-            "riders": 0
+            "riders": 0,
+            "pending_sellers": len(pending_sellers),
+            "pending_riders": len(pending_riders)
         }
 
     finally:
@@ -1199,8 +1221,11 @@ def notifications():
     return render_template(
         "notifications.html",
         rows=rows,
-        analytics=analytics
+        analytics=analytics,
+        pending_sellers=pending_sellers,
+        pending_riders=pending_riders
     )
+
 
 
 
