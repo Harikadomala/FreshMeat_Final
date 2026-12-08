@@ -73,7 +73,7 @@ def admin_required(route):
     @wraps(route)
     def decorated(*args, **kwargs):
         if "admin_id" not in session:
-            return redirect(url_for("login"))
+            return redirect("/admin")
         return route(*args, **kwargs)
     return decorated
 
@@ -1347,10 +1347,14 @@ def settings():
 # LOGOUT
 # --------------------------------------------------
 
-@app.route("/logout")
+# --------------------------------------------------
+# LOGOUT
+# --------------------------------------------------
+
+@app.route("/admin/logout")
 def logout():
     session.clear()
-    return redirect(url_for("/admin"))
+    return redirect("/admin")
 
 
 # --------------------------------------------------
