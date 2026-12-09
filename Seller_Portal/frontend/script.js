@@ -2432,7 +2432,9 @@ async function assignRiderToOrder(orderId) {
         const data = await apiRequest(API.riders);
 
         const riders = (data.riders || []).filter(
-            rider => rider.availability === "Available"
+            rider =>
+                String(rider.availability || "").trim().toLowerCase() === "available" &&
+                rider.is_available !== false
         );
 
         if (riders.length === 0) {
@@ -2452,21 +2454,24 @@ async function assignRiderToOrder(orderId) {
 
         const riderId = Number(selectedId);
 
-        if (!riders.some(rider => Number(rider.id) === riderId)) {
+        if (!Number.isInteger(riderId) ||
+            !riders.some(rider => Number(rider.id) === riderId)) {
             alert("Invalid Rider ID.");
             return;
         }
 
-        await apiRequest(API.assignments, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                order_id: orderId,
-                rider_id: riderId
-            })
-        });
+        await apiRequest(
+            `${API.orders}/${orderId}/assign-rider`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    rider_id: riderId
+                })
+            }
+        );
 
         alert("Rider assigned successfully!");
 
