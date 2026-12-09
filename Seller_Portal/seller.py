@@ -1105,50 +1105,62 @@ def get_seller_orders():
         cursor.execute("""
             SELECT
                 o.id AS order_id,
-                o.user_id,
+                o.customer_name,
+                o.customer_phone,
+                o.customer_address,
                 o.total_amount,
-                o.status,
+                o.order_status AS status,
                 o.created_at,
+
                 oi.id AS order_item_id,
                 oi.product_id,
                 oi.quantity,
                 oi.price,
+
                 p.name AS product_name,
+
                 ra.rider_id,
                 ra.delivery_status AS rider_delivery_status,
-                COALESCE(r.full_name, sr.full_name) AS rider_name
+                sr.rider_name AS rider_name
+
             FROM orders o
-            JOIN order_items oi ON oi.order_id = o.id
-            JOIN products p ON p.id = oi.product_id
+
+            JOIN order_items oi
+                ON oi.order_id = o.id
+
+            JOIN products p
+                ON p.id = oi.product_id
+
             LEFT JOIN rider_assignments ra
-                ON ra.order_id = o.id AND ra.seller_id = %s
-            LEFT JOIN riders r
-                ON r.rider_id = ra.rider_id
+                ON ra.order_id = o.id
+                AND ra.seller_id = %s
+
             LEFT JOIN seller_riders sr
                 ON sr.id = ra.rider_id
+
             WHERE p.seller_id = %s
+
             ORDER BY o.created_at DESC
         """, (seller_id, seller_id))
 
         orders = cursor.fetchall()
 
         for order in orders:
-            if order.get("total_amount") is not None:
-                order["total_amount"] = float(order["total_amount"])
-
-            if order.get("price") is not None:
-                order["price"] = float(order["price"])
-
-            if order.get("quantity") is not None:
-                order["quantity"] = float(order["quantity"])
+            for field in ("total_amount", "price", "quantity"):
+                if order.get(field) is not None:
+                    order[field] = float(order[field])
 
             if order.get("created_at"):
                 order["created_at"] = str(order["created_at"])
 
-        return jsonify({"success": True, "orders": orders})
+        return jsonify({
+            "success": True,
+            "orders": orders
+        })
 
     except Exception as e:
         print("SELLER ORDERS ERROR:", e)
+
         return jsonify({
             "success": False,
             "message": "Unable to load orders"
@@ -1157,6 +1169,7 @@ def get_seller_orders():
     finally:
         cursor.close()
         connection.close()
+
 
 
 # ---------------- GET AVAILABLE RIDERS ----------------
