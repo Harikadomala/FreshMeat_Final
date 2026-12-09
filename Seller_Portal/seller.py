@@ -1410,7 +1410,11 @@ def accept_seller_order(order_id):
 
 
 # ---------------- ASSIGN RIDER TO ORDER ----------------
-
+@app.route(
+    "/api/seller/orders/<int:order_id>/assign-rider",
+    methods=["POST"]
+)
+@seller_required
 def assign_rider_to_order(order_id):
     seller_id = get_seller_id()
     data = request.get_json() or {}
