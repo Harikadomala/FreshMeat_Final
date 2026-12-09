@@ -1341,6 +1341,7 @@ def add_seller_rider():
         connection.close()
 
 
+
 # ---------------- ACCEPT SELLER ORDER ----------------
 
 @app.route("/api/seller/orders/<int:order_id>/accept", methods=["POST"])
@@ -1353,35 +1354,59 @@ def accept_seller_order(order_id):
 
     try:
         cursor.execute("""
-            SELECT oi.id
-            FROM order_items oi
+            SELECT o.order_status
+            FROM orders o
+            JOIN order_items oi ON oi.order_id = o.id
             JOIN products p ON p.id = oi.product_id
-            WHERE oi.order_id = %s AND p.seller_id = %s
+            WHERE o.id = %s
+              AND p.seller_id = %s
             LIMIT 1
         """, (order_id, seller_id))
 
-        if not cursor.fetchone():
+        order = cursor.fetchone()
+
+        if not order:
             return jsonify({
                 "success": False,
                 "message": "Order not found for this seller"
             }), 404
 
+        current_status = str(
+            order["order_status"] or ""
+        ).strip().lower()
+
+        if current_status != "pending":
+            return jsonify({
+                "success": False,
+                "message": f"Order cannot be accepted. Current status: {order['order_status']}"
+            }), 400
+
         cursor.execute("""
             UPDATE orders
-            SET status = 'Accepted'
+            SET order_status = 'Accepted'
             WHERE id = %s
+              AND LOWER(TRIM(order_status)) = 'pending'
         """, (order_id,))
+
+        if cursor.rowcount == 0:
+            connection.rollback()
+            return jsonify({
+                "success": False,
+                "message": "Order status could not be updated"
+            }), 400
 
         connection.commit()
 
         return jsonify({
             "success": True,
-            "message": "Order accepted successfully"
+            "message": "Order accepted successfully",
+            "status": "Accepted"
         })
 
     except Exception as e:
         connection.rollback()
         print("ACCEPT ORDER ERROR:", e)
+
         return jsonify({
             "success": False,
             "message": "Unable to accept order"
@@ -1390,6 +1415,7 @@ def accept_seller_order(order_id):
     finally:
         cursor.close()
         connection.close()
+
 
 # ============================================================
 # PART 3 - RIDER ASSIGNMENTS, INVOICES, NOTIFICATIONS,
