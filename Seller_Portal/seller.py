@@ -1741,6 +1741,17 @@ def seller_invoice(order_id):
         """, (order_id, seller_id))
 
         order = cursor.fetchone()
+        if not order:
+    return jsonify({
+        "success": False,
+        "message": "Order not found"
+    }), 404
+
+if str(order["order_status"] or "").strip().lower() != "delivered":
+    return jsonify({
+        "success": False,
+        "message": "Invoice can only be generated after delivery."
+    }), 400
 
         if not order:
             return jsonify({
