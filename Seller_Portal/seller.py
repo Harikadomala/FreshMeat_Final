@@ -1614,7 +1614,10 @@ def update_rider_assignment(assignment_id):
     seller_id = get_seller_id()
     data = request.get_json(silent=True) or {}
 
-    delivery_status = data.get("delivery_status") or data.get("status")
+    delivery_status = str(
+        data.get("delivery_status") or data.get("status") or ""
+    ).strip()
+
     rejection_reason = data.get("rejection_reason")
 
     allowed_statuses = [
@@ -1634,34 +1637,64 @@ def update_rider_assignment(assignment_id):
         }), 400
 
     connection = get_db()
-    cursor = connection.cursor()
+    cursor = connection.cursor(dictionary=True)
 
     try:
+        # Confirm this assignment belongs to the logged-in seller.
         cursor.execute("""
-            UPDATE rider_assignments
-            SET delivery_status = %s,
-                rejection_reason = %s
+            SELECT id, order_id, delivery_status
+            FROM rider_assignments
             WHERE id = %s AND seller_id = %s
-        """, (
-            delivery_status,
-            rejection_reason,
-            assignment_id,
-            seller_id
-        ))
+        """, (assignment_id, seller_id))
 
-        if cursor.rowcount == 0:
-            connection.rollback()
+        assignment = cursor.fetchone()
 
+        if not assignment:
             return jsonify({
                 "success": False,
                 "message": "Assignment not found"
             }), 404
 
+        # Update rider delivery status and timestamps.
+        cursor.execute("""
+            UPDATE rider_assignments
+            SET
+                delivery_status = %s,
+                rejection_reason = %s,
+                picked_up_at = CASE
+                    WHEN %s = 'Picked Up' AND picked_up_at IS NULL
+                    THEN NOW()
+                    ELSE picked_up_at
+                END,
+                delivered_at = CASE
+                    WHEN %s = 'Delivered' AND delivered_at IS NULL
+                    THEN NOW()
+                    ELSE delivered_at
+                END
+            WHERE id = %s AND seller_id = %s
+        """, (
+            delivery_status,
+            rejection_reason,
+            delivery_status,
+            delivery_status,
+            assignment_id,
+            seller_id
+        ))
+
+        # Mark the actual order as Delivered.
+        if delivery_status == "Delivered":
+            cursor.execute("""
+                UPDATE orders
+                SET order_status = 'Delivered'
+                WHERE id = %s
+            """, (assignment["order_id"],))
+
         connection.commit()
 
         return jsonify({
             "success": True,
-            "message": "Delivery status updated"
+            "message": "Delivery status updated successfully",
+            "delivery_status": delivery_status
         })
 
     except Exception as e:
@@ -1676,6 +1709,8 @@ def update_rider_assignment(assignment_id):
     finally:
         cursor.close()
         connection.close()
+
+
 
 
 # ---------------- GENERATE / GET INVOICE ----------------
