@@ -2487,21 +2487,30 @@ async function assignRiderToOrder(orderId) {
 
 
 // Update Delivery Status
+
+
 async function changeRiderStatus(assignmentId, status) {
     if (!status) return;
 
     try {
-        await apiRequest(`${API.assignments}/${assignmentId}/status`, {
-            method: "PATCH",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({ status: status })
-        });
+        await apiRequest(
+            `${API.assignments}/${assignmentId}`,
+            {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    status: status
+                })
+            }
+        );
 
         alert("Delivery status updated!");
+
         await loadRiderAssignments();
         await loadRiders();
+        await loadOrders();
 
     } catch (error) {
         alert(error.message);
