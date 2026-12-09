@@ -1061,22 +1061,38 @@ async function deleteProduct(productId) {
 
 
 async function loadOrders() {
-
-    const container =
-        document.getElementById("orderList");
+    const container = document.getElementById("orderList");
 
     try {
-
-        // Fetch orders and rider assignments together
         const [data, assignmentData] = await Promise.all([
             apiRequest(API.orders),
             apiRequest(API.assignments)
         ]);
 
-        const orders = data.orders || [];
+        const rows = data.orders || [];
         const assignments = assignmentData.assignments || [];
 
-        // Create a lookup using Order ID
+        // Group multiple products belonging to the same order
+        const orderMap = new Map();
+
+        rows.forEach(row => {
+            const id = Number(row.order_id);
+
+            if (!orderMap.has(id)) {
+                orderMap.set(id, {
+                    ...row,
+                    products: []
+                });
+            }
+
+            orderMap.get(id).products.push({
+                name: row.product_name,
+                quantity: row.quantity
+            });
+        });
+
+        const orders = Array.from(orderMap.values());
+
         const assignedByOrder = new Map(
             assignments.map(item => [
                 Number(item.order_id),
@@ -1085,107 +1101,97 @@ async function loadOrders() {
         );
 
         if (orders.length === 0) {
-
             container.innerHTML =
                 '<tr><td colspan="7">No orders available.</td></tr>';
-
             return;
-
         }
 
         container.innerHTML = orders.map(order => {
+            const orderId = Number(order.order_id);
+            const status = String(order.status || "").trim();
+            const normalizedStatus = status.toLowerCase();
 
-            const assignment =
-                assignedByOrder.get(Number(order.id));
+            const assignment = assignedByOrder.get(orderId);
 
             let actionHTML = "";
 
-            if (order.seller_status !== "Accepted") {
-
+            if (normalizedStatus === "delivered") {
                 actionHTML = `
                     <button class="primary-btn"
-                            onclick="acceptCustomerOrder(${order.id})">
+                        onclick="generateSellerInvoice(${orderId})">
+                        Generate Invoice
+                    </button>
+                `;
+            } else if (normalizedStatus === "pending") {
+                actionHTML = `
+                    <button class="primary-btn"
+                        onclick="acceptCustomerOrder(${orderId})">
                         Accept Order
                     </button>
                 `;
-
             } else if (assignment) {
-
                 actionHTML = `
                     <span>
-                        Driver Assigned: ${escapeHTML(assignment.rider_name)}
+                        Driver Assigned: ${escapeHTML(assignment.rider_name || "Assigned")}
                     </span>
                 `;
-
-            } else {
-
+            } else if (normalizedStatus === "accepted") {
                 actionHTML = `
                     <button class="primary-btn"
-                            onclick="assignRiderToOrder(${order.id})">
+                        onclick="assignRiderToOrder(${orderId})">
                         Assign Rider
                     </button>
                 `;
-
             }
-                        actionHTML += `
-                <button class="primary-btn"
-                        onclick="generateSellerInvoice(${order.id})">
-                    Generate Invoice
-                </button>
-            `;
+
+            const productNames = order.products.map(item =>
+                `${escapeHTML(item.name)} × ${escapeHTML(item.quantity)}`
+            ).join("<br>");
 
             return `
                 <tr>
-
-                    <td>#${escapeHTML(order.id)}</td>
-
+                    <td>#${orderId}</td>
                     <td>${escapeHTML(order.customer_name)}</td>
-
                     <td>${escapeHTML(order.customer_phone)}</td>
-
-                    <td>${escapeHTML(order.items_summary || "")}</td>
-
-                    <td>₹${Number(order.total_amount).toFixed(2)}</td>
-
+                    <td>${productNames}</td>
+                    <td>₹${Number(order.total_amount || 0).toFixed(2)}</td>
                     <td>
-                        ${escapeHTML(order.seller_status || order.order_status || order.status)}
+                        ${escapeHTML(status)}
                         ${actionHTML}
                     </td>
-
                     <td>${escapeHTML(order.created_at)}</td>
-
                 </tr>
             `;
-
         }).join("");
 
     } catch (error) {
-
         container.innerHTML = `
             <tr>
-                <td colspan="7">
-                    ${escapeHTML(error.message)}
-                </td>
+                <td colspan="7">${escapeHTML(error.message)}</td>
             </tr>
         `;
-
     }
-
 }
+
+
+
 
 async function generateSellerInvoice(orderId) {
     try {
         const result = await apiRequest(
-            `${API.orders}/${orderId}/generate-invoice`,
+            `${API.orders}/${orderId}/invoice`,
             {
                 method: "POST"
             }
         );
 
+        const invoice = result.invoice;
+
         alert(
-            `${result.message}\n` +
-            `Invoice: ${result.invoice_number}\n` +
-            `Subtotal: ₹${Number(result.subtotal).toFixed(2)}`
+            `Invoice generated successfully!\n` +
+            `Invoice Number: ${invoice.invoice_number}\n` +
+            `Customer: ${invoice.customer_name}\n` +
+            `Subtotal: ₹${Number(invoice.total_amount).toFixed(2)}`
         );
 
     } catch (error) {
