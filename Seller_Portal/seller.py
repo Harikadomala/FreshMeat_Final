@@ -1731,7 +1731,8 @@ def seller_invoice(order_id):
                 o.customer_name,
                 o.customer_phone,
                 o.customer_address,
-                o.created_at
+                o.created_at,
+                o.order_status
             FROM orders o
             JOIN order_items oi ON oi.order_id = o.id
             WHERE o.id = %s
