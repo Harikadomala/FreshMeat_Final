@@ -1547,18 +1547,25 @@ def get_rider_assignments():
                 ra.rider_id,
                 ra.delivery_status,
                 ra.rejection_reason,
-                sr.full_name AS rider_name,
+
+                sr.rider_name AS rider_name,
                 sr.phone AS rider_phone,
-                o.status AS order_status,
+
+                o.order_status AS order_status,
                 o.total_amount,
                 o.created_at
+
             FROM rider_assignments ra
+
             LEFT JOIN seller_riders sr
-                ON sr.source_rider_id = ra.rider_id
+                ON sr.id = ra.rider_id
                 AND sr.seller_id = ra.seller_id
+
             LEFT JOIN orders o
                 ON o.id = ra.order_id
+
             WHERE ra.seller_id = %s
+
             ORDER BY ra.id DESC
         """, (seller_id,))
 
@@ -1587,6 +1594,8 @@ def get_rider_assignments():
     finally:
         cursor.close()
         connection.close()
+
+
 
 
 # ---------------- UPDATE RIDER ASSIGNMENT STATUS ----------------
