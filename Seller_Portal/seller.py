@@ -1178,27 +1178,21 @@ def get_seller_orders():
 @seller_required
 def get_riders():
     seller_id = get_seller_id()
-
     connection = get_db()
     cursor = connection.cursor(dictionary=True)
 
     try:
-        # Get approved riders from the shared Rider Portal table.
+        # Get approved and verified riders from Rider Portal
         cursor.execute("""
-            SELECT
-                rider_id,
-                full_name,
-                phone,
-                vehicle_number,
-                status
+            SELECT rider_id, full_name, phone, vehicle_number
             FROM riders
-            WHERE status = 'Approved'
+            WHERE LOWER(TRIM(status)) = 'approved'
+              AND verification_submitted = 1
             ORDER BY full_name
         """)
-
         approved_riders = cursor.fetchall()
 
-        # Add approved riders to this seller's rider list if missing.
+        # Sync approved riders into this seller's rider list
         for rider in approved_riders:
             cursor.execute("""
                 SELECT id
@@ -1206,61 +1200,53 @@ def get_riders():
                 WHERE seller_id = %s AND source_rider_id = %s
             """, (seller_id, rider["rider_id"]))
 
-            existing = cursor.fetchone()
-
-            if not existing:
+            if not cursor.fetchone():
                 cursor.execute("""
-                    INSERT INTO seller_riders (
-                        seller_id,
-                        source_rider_id,
-                        full_name,
-                        phone,
-                        vehicle_number,
-                        status
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s)
+                    INSERT INTO seller_riders
+                    (seller_id, source_rider_id, rider_name,
+                     phone, vehicle_number, availability)
+                    VALUES (%s, %s, %s, %s, %s, 'Available')
                 """, (
                     seller_id,
                     rider["rider_id"],
                     rider["full_name"],
-                    rider.get("phone"),
-                    rider.get("vehicle_number"),
-                    "Active"
+                    rider["phone"],
+                    rider["vehicle_number"]
                 ))
 
         connection.commit()
 
+        # Get this seller's riders
         cursor.execute("""
             SELECT
                 sr.id,
                 sr.source_rider_id,
-                sr.full_name,
+                sr.rider_name,
                 sr.phone,
                 sr.vehicle_number,
-                sr.status
+                sr.availability
             FROM seller_riders sr
             WHERE sr.seller_id = %s
-            ORDER BY sr.full_name
+            ORDER BY sr.rider_name
         """, (seller_id,))
 
         riders = cursor.fetchall()
 
+        # Check whether each rider has an active assignment
         for rider in riders:
             cursor.execute("""
                 SELECT COUNT(*) AS active_count
                 FROM rider_assignments
                 WHERE rider_id = %s
-                AND delivery_status IN (
-                    'Assigned',
-                    'Pending',
-                    'Accepted',
-                    'Picked Up',
-                    'On the Way'
-                )
-            """, (rider["id"],))
+                  AND seller_id = %s
+                  AND delivery_status IN (
+                      'Assigned', 'Pending', 'Accepted',
+                      'Picked Up', 'On the Way'
+                  )
+            """, (rider["id"], seller_id))
 
-            count_result = cursor.fetchone()
-            rider["is_available"] = count_result["active_count"] == 0
+            active_count = cursor.fetchone()["active_count"]
+            rider["is_available"] = active_count == 0
 
         return jsonify({
             "success": True,
@@ -1280,23 +1266,26 @@ def get_riders():
         connection.close()
 
 
+
 # ---------------- ADD SELLER RIDER ----------------
 
 @app.route("/api/seller/riders", methods=["POST"])
 @seller_required
 def add_seller_rider():
     seller_id = get_seller_id()
+    data = request.get_json() or {}
 
-    data = request.get_json(silent=True) or {}
+    full_name = str(
+        data.get("full_name") or data.get("rider_name") or ""
+    ).strip()
 
-    full_name = data.get("full_name", "").strip()
-    phone = data.get("phone", "").strip()
-    vehicle_number = data.get("vehicle_number", "").strip()
+    phone = str(data.get("phone") or "").strip()
+    vehicle_number = str(data.get("vehicle_number") or "").strip()
 
     if not full_name or not phone:
         return jsonify({
             "success": False,
-            "message": "Rider name and phone number are required"
+            "message": "Rider name and phone are required"
         }), 400
 
     connection = get_db()
@@ -1304,33 +1293,28 @@ def add_seller_rider():
 
     try:
         cursor.execute("""
-            INSERT INTO seller_riders (
-                seller_id,
-                source_rider_id,
-                full_name,
-                phone,
-                vehicle_number,
-                status
-            )
-            VALUES (%s, NULL, %s, %s, %s, 'Active')
+            INSERT INTO seller_riders
+            (seller_id, source_rider_id, rider_name,
+             phone, vehicle_number, availability)
+            VALUES (%s, NULL, %s, %s, %s, 'Available')
         """, (
             seller_id,
             full_name,
             phone,
-            vehicle_number
+            vehicle_number or None
         ))
 
         connection.commit()
 
         return jsonify({
             "success": True,
-            "message": "Rider added successfully",
-            "rider_id": cursor.lastrowid
-        }), 201
+            "message": "Rider added successfully"
+        })
 
     except Exception as e:
         connection.rollback()
-        print("ADD RIDER ERROR:", e)
+        print("ADD SELLER RIDER ERROR:", e)
+
         return jsonify({
             "success": False,
             "message": "Unable to add rider"
@@ -1339,6 +1323,8 @@ def add_seller_rider():
     finally:
         cursor.close()
         connection.close()
+
+
 
 
 
@@ -1425,11 +1411,9 @@ def accept_seller_order(order_id):
 
 # ---------------- ASSIGN RIDER TO ORDER ----------------
 
-@app.route("/api/seller/orders/<int:order_id>/assign-rider", methods=["POST"])
-@seller_required
 def assign_rider_to_order(order_id):
     seller_id = get_seller_id()
-    data = request.get_json(silent=True) or {}
+    data = request.get_json() or {}
 
     rider_id = data.get("rider_id")
 
@@ -1443,54 +1427,55 @@ def assign_rider_to_order(order_id):
     cursor = connection.cursor(dictionary=True)
 
     try:
-        # Confirm that this order belongs to this seller.
+        # Check that this order belongs to this seller
         cursor.execute("""
-            SELECT oi.id
-            FROM order_items oi
-            JOIN products p ON p.id = oi.product_id
-            WHERE oi.order_id = %s
-              AND p.seller_id = %s
+            SELECT o.id
+            FROM orders o
+            JOIN order_items oi ON oi.order_id = o.id
+            WHERE o.id = %s AND oi.seller_id = %s
             LIMIT 1
         """, (order_id, seller_id))
 
         if not cursor.fetchone():
             return jsonify({
                 "success": False,
-                "message": "Order not found for this seller"
+                "message": "Order not found"
             }), 404
 
-        # Confirm that the selected rider belongs to this seller.
+        # Get the seller's selected rider
         cursor.execute("""
-            SELECT id, source_rider_id, status
+            SELECT id, availability
             FROM seller_riders
             WHERE id = %s AND seller_id = %s
         """, (rider_id, seller_id))
 
         rider = cursor.fetchone()
 
-        if not rider or rider["status"] != "Active":
+        if not rider:
             return jsonify({
                 "success": False,
-                "message": "Selected rider is not available"
+                "message": "Rider not found"
+            }), 404
+
+        if str(rider["availability"] or "").strip().lower() != "available":
+            return jsonify({
+                "success": False,
+                "message": "This rider is not available"
             }), 400
 
-        # Rider Portal uses the original Rider Portal ID.
-        actual_rider_id = rider.get("source_rider_id") or rider["id"]
-
-        # Do not assign a rider who already has an active delivery.
+        # Check whether this rider has another active delivery
         cursor.execute("""
             SELECT id
             FROM rider_assignments
             WHERE rider_id = %s
+              AND seller_id = %s
+              AND order_id != %s
               AND delivery_status IN (
-                  'Assigned',
-                  'Pending',
-                  'Accepted',
-                  'Picked Up',
-                  'On the Way'
+                  'Assigned', 'Pending', 'Accepted',
+                  'Picked Up', 'On the Way'
               )
             LIMIT 1
-        """, (actual_rider_id,))
+        """, (rider["id"], seller_id, order_id))
 
         if cursor.fetchone():
             return jsonify({
@@ -1498,11 +1483,12 @@ def assign_rider_to_order(order_id):
                 "message": "This rider already has an active delivery"
             }), 400
 
-        # Check whether this order already has an assignment.
+        # Check whether this order already has an assignment
         cursor.execute("""
             SELECT id
             FROM rider_assignments
             WHERE order_id = %s AND seller_id = %s
+            LIMIT 1
         """, (order_id, seller_id))
 
         existing_assignment = cursor.fetchone()
@@ -1514,25 +1500,13 @@ def assign_rider_to_order(order_id):
                     delivery_status = 'Assigned',
                     rejection_reason = NULL
                 WHERE id = %s
-            """, (
-                actual_rider_id,
-                existing_assignment["id"]
-            ))
+            """, (rider["id"], existing_assignment["id"]))
         else:
             cursor.execute("""
-                INSERT INTO rider_assignments (
-                    seller_id,
-                    order_id,
-                    rider_id,
-                    delivery_status,
-                    rejection_reason
-                )
-                VALUES (%s, %s, %s, 'Assigned', NULL)
-            """, (
-                seller_id,
-                order_id,
-                actual_rider_id
-            ))
+                INSERT INTO rider_assignments
+                (seller_id, order_id, rider_id, delivery_status)
+                VALUES (%s, %s, %s, 'Assigned')
+            """, (seller_id, order_id, rider["id"]))
 
         connection.commit()
 
@@ -1553,6 +1527,7 @@ def assign_rider_to_order(order_id):
     finally:
         cursor.close()
         connection.close()
+
 
 
 # ---------------- GET RIDER ASSIGNMENTS ----------------
@@ -1710,16 +1685,18 @@ def seller_invoice(order_id):
     cursor = connection.cursor(dictionary=True)
 
     try:
+        # Get order and customer details
         cursor.execute("""
             SELECT
                 o.id AS order_id,
-                o.user_id,
-                o.total_amount,
+                o.customer_name,
+                o.customer_phone,
+                o.customer_address,
                 o.created_at
             FROM orders o
             JOIN order_items oi ON oi.order_id = o.id
-            JOIN products p ON p.id = oi.product_id
-            WHERE o.id = %s AND p.seller_id = %s
+            WHERE o.id = %s
+              AND oi.seller_id = %s
             LIMIT 1
         """, (order_id, seller_id))
 
@@ -1731,8 +1708,10 @@ def seller_invoice(order_id):
                 "message": "Order not found"
             }), 404
 
+        # Get only this seller's products in the order
         cursor.execute("""
             SELECT
+                oi.id AS order_item_id,
                 oi.product_id,
                 oi.quantity,
                 oi.price,
@@ -1740,33 +1719,150 @@ def seller_invoice(order_id):
             FROM order_items oi
             JOIN products p ON p.id = oi.product_id
             WHERE oi.order_id = %s
-              AND p.seller_id = %s
+              AND oi.seller_id = %s
         """, (order_id, seller_id))
 
         items = cursor.fetchall()
 
+        if not items:
+            return jsonify({
+                "success": False,
+                "message": "No products found for this order"
+            }), 404
+
+        subtotal = sum(
+            float(item["quantity"] or 0) * float(item["price"] or 0)
+            for item in items
+        )
+
+        # Check whether an invoice already exists
+        cursor.execute("""
+            SELECT id, invoice_number, created_at
+            FROM seller_invoices
+            WHERE seller_id = %s AND order_id = %s
+            LIMIT 1
+        """, (seller_id, order_id))
+
+        invoice = cursor.fetchone()
+
+        if not invoice:
+            invoice_number = f"FM-{seller_id}-{order_id}"
+
+            # Save invoice
+            cursor.execute("""
+                INSERT INTO seller_invoices (
+                    invoice_number,
+                    seller_id,
+                    order_id,
+                    customer_name,
+                    customer_phone,
+                    customer_address,
+                    subtotal
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """, (
+                invoice_number,
+                seller_id,
+                order_id,
+                order["customer_name"],
+                order["customer_phone"],
+                order["customer_address"],
+                subtotal
+            ))
+
+            invoice_id = cursor.lastrowid
+
+            # Save invoice products
+            for item in items:
+                quantity = float(item["quantity"] or 0)
+                price = float(item["price"] or 0)
+
+                cursor.execute("""
+                    INSERT INTO seller_invoice_items (
+                        invoice_id,
+                        order_item_id,
+                        product_id,
+                        product_name,
+                        quantity,
+                        unit_price,
+                        line_total
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """, (
+                    invoice_id,
+                    item["order_item_id"],
+                    item["product_id"],
+                    item["product_name"],
+                    quantity,
+                    price,
+                    quantity * price
+                ))
+
+            connection.commit()
+
+            cursor.execute("""
+                SELECT id, invoice_number, created_at
+                FROM seller_invoices
+                WHERE id = %s
+            """, (invoice_id,))
+
+            invoice = cursor.fetchone()
+
+        else:
+            invoice_id = invoice["id"]
+
+            # Load previously saved invoice items
+            cursor.execute("""
+                SELECT
+                    order_item_id,
+                    product_id,
+                    product_name,
+                    quantity,
+                    unit_price AS price,
+                    line_total
+                FROM seller_invoice_items
+                WHERE invoice_id = %s
+            """, (invoice_id,))
+
+            items = cursor.fetchall()
+
+            subtotal = sum(
+                float(item["line_total"] or 0)
+                for item in items
+            )
+
+        # Convert database values for JSON
         for item in items:
             item["quantity"] = float(item["quantity"] or 0)
             item["price"] = float(item["price"] or 0)
 
-        order["total_amount"] = float(order["total_amount"] or 0)
+            if "line_total" in item:
+                item["line_total"] = float(item["line_total"] or 0)
 
-        if order.get("created_at"):
-            order["created_at"] = str(order["created_at"])
+        invoice_date = invoice["created_at"]
+
+        if invoice_date:
+            invoice_date = str(invoice_date)
 
         return jsonify({
             "success": True,
             "invoice": {
+                "invoice_id": invoice["id"],
+                "invoice_number": invoice["invoice_number"],
                 "order_id": order["order_id"],
                 "seller_id": seller_id,
-                "customer_id": order["user_id"],
-                "date": order["created_at"],
-                "total_amount": order["total_amount"],
+                "customer_id": None,
+                "customer_name": order["customer_name"],
+                "customer_phone": order["customer_phone"],
+                "customer_address": order["customer_address"],
+                "date": invoice_date,
+                "total_amount": subtotal,
                 "items": items
             }
         })
 
     except Exception as e:
+        connection.rollback()
         print("INVOICE ERROR:", e)
 
         return jsonify({
@@ -1777,6 +1873,7 @@ def seller_invoice(order_id):
     finally:
         cursor.close()
         connection.close()
+
 
 
 # ---------------- SELLER NOTIFICATIONS ----------------
@@ -2177,10 +2274,13 @@ def get_customer_orders():
         cursor.execute("""
             SELECT
                 o.id AS order_id,
-                o.user_id,
-                o.status,
+                o.customer_name,
+                o.customer_phone,
+                o.customer_address,
+                o.order_status AS status,
                 o.total_amount,
                 o.created_at,
+                oi.id AS order_item_id,
                 oi.product_id,
                 oi.quantity,
                 oi.price,
@@ -2188,21 +2288,16 @@ def get_customer_orders():
             FROM orders o
             JOIN order_items oi ON oi.order_id = o.id
             JOIN products p ON p.id = oi.product_id
-            WHERE p.seller_id = %s
+            WHERE oi.seller_id = %s
             ORDER BY o.created_at DESC
         """, (seller_id,))
 
         orders = cursor.fetchall()
 
         for order in orders:
-            if order.get("total_amount") is not None:
-                order["total_amount"] = float(order["total_amount"])
-
-            if order.get("quantity") is not None:
-                order["quantity"] = float(order["quantity"])
-
-            if order.get("price") is not None:
-                order["price"] = float(order["price"])
+            order["total_amount"] = float(order["total_amount"] or 0)
+            order["quantity"] = float(order["quantity"] or 0)
+            order["price"] = float(order["price"] or 0)
 
             if order.get("created_at"):
                 order["created_at"] = str(order["created_at"])
@@ -2213,6 +2308,7 @@ def get_customer_orders():
         })
 
     except Exception as e:
+        connection.rollback()
         print("CUSTOMER ORDERS ERROR:", e)
 
         return jsonify({
@@ -2223,6 +2319,7 @@ def get_customer_orders():
     finally:
         cursor.close()
         connection.close()
+
 
 
 # ============================================================
