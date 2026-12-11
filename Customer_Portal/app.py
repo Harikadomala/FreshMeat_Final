@@ -8,7 +8,7 @@ import smtplib
 from email.message import EmailMessage
 from datetime import datetime
 from functools import wraps
-from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify
+from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify, Response
 from werkzeug.security import generate_password_hash, check_password_hash
 from dotenv import load_dotenv
 load_dotenv()
@@ -93,10 +93,7 @@ class MySQLConnection:
 
 
 
-
 def get_db():
-    
-
     return MySQLConnection(pymysql.connect(
         host=os.getenv('DB_HOST', 'localhost'),
         user=os.getenv('DB_USER', 'root'),
@@ -107,6 +104,28 @@ def get_db():
         cursorclass=DictCursor,
         autocommit=False
     ))
+
+
+@app.route('/product-image/<int:product_id>')
+def product_image(product_id):
+    conn = get_db()
+    try:
+        image = conn.execute("""
+            SELECT image_data, image_mime_type
+            FROM products
+            WHERE id = ?
+        """, (product_id,)).fetchone()
+
+        if not image or not image['image_data']:
+            return '', 404
+
+        return Response(
+            image['image_data'],
+            mimetype=image['image_mime_type'] or 'image/jpeg'
+        )
+    finally:
+        conn.close()
+
 
 
 
@@ -235,6 +254,7 @@ def inject_globals():
     )
 
 # 1. HOME PAGE
+
 @app.route('/')
 def home():
     conn = get_db()
@@ -248,7 +268,11 @@ def home():
             category,
             price AS price_per_kg,
             0 AS discount_percent,
-            image AS image_url,
+            CASE
+                WHEN image_data IS NOT NULL AND LENGTH(image_data) > 0
+                THEN CONCAT('/product-image/', id)
+                ELSE image
+            END AS image_url,
             CASE
                 WHEN quantity > 0 AND status = 'Active' THEN 1
                 ELSE 0
@@ -269,7 +293,11 @@ def home():
             category,
             price AS price_per_kg,
             0 AS discount_percent,
-            image AS image_url,
+            CASE
+                WHEN image_data IS NOT NULL AND LENGTH(image_data) > 0
+                THEN CONCAT('/product-image/', id)
+                ELSE image
+            END AS image_url,
             CASE
                 WHEN quantity > 0 AND status = 'Active' THEN 1
                 ELSE 0
@@ -288,6 +316,9 @@ def home():
         featured=featured_products,
         products=all_products
     )
+
+
+
 # 3. PRODUCT PAGE (Multiple Pages with Pagination + Category & Search)
 @app.route('/products')
 def products():
@@ -304,7 +335,11 @@ def products():
         category,
         price AS price_per_kg,
         0 AS discount_percent,
-        image AS image_url,
+        CASE
+            WHEN image_data IS NOT NULL AND LENGTH(image_data)>0
+            THEN CONCAT('/product-image/', id)
+            ELSE image
+        END AS image_url,
         CASE
             WHEN quantity > 0 AND status = 'Active' THEN 1
             ELSE 0
@@ -393,7 +428,11 @@ def product_detail(product_id):
         category,
         price AS price_per_kg,
         0 AS discount_percent,
-        image AS image_url,
+        CASE
+            WHEN image_data IS NOT NULL AND LENGTH(image_data) > 0
+            THEN CONCAT('/product-image/', id)
+            ELSE image
+        END AS image_url,
         CASE
             WHEN quantity > 0 AND status = 'Active' THEN 1
             ELSE 0
@@ -466,7 +505,11 @@ def wishlist():
                 category,
                 price AS price_per_kg,
                 0 AS discount_percent,
-                image AS image_url,
+                CASE
+                    WHEN image_data IS NOT NULL AND LENGTH(image_data) > 0
+                    THEN CONCAT('/product-image/', id)
+                    ELSE image
+                END AS image_url,
                 CASE
                     WHEN quantity > 0 AND status = 'Active' THEN 1
                     ELSE 0
@@ -566,7 +609,12 @@ def move_to_cart(product_id):
             id,
             name,
             price AS price_per_kg,
-            image AS image_url,
+            0 AS discount_percent,
+            CASE
+                WHEN image_data IS NOT NULL AND LENGTH(image_data) > 0
+                THEN CONCAT('/product-image/', id)
+                ELSE image
+            END AS image_url,
             CASE
                 WHEN quantity > 0 AND status = 'Active' THEN 1
                 ELSE 0
@@ -800,6 +848,7 @@ def cart():
         grand_total=grand_total
     )
 #Add to cart
+
 @app.route('/cart/add/<int:product_id>', methods=['POST'])
 def add_to_cart(product_id):
     is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
@@ -811,7 +860,11 @@ def add_to_cart(product_id):
             id,
             name,
             price AS price_per_kg,
-            image AS image_url,
+            CASE
+                WHEN image_data IS NOT NULL AND LENGTH(image_data) > 0
+                THEN CONCAT('/product-image/', id)
+                ELSE image
+            END AS image_url,
             quantity,
             status
         FROM products
@@ -1373,6 +1426,7 @@ def download_seller_invoice(order_id, seller_id):
         conn.close()
 
 #Search Suggestions
+
 @app.route('/api/search-suggestions')
 def search_suggestions():
     q = request.args.get('q', '').strip()
@@ -1389,7 +1443,11 @@ def search_suggestions():
             name,
             category,
             price AS price_per_kg,
-            image AS image_url,
+            CASE
+                WHEN image_data IS NOT NULL AND LENGTH(image_data) > 0
+                THEN CONCAT('/product-image/', id)
+                ELSE image
+            END AS image_url,
             CASE
                 WHEN quantity > 0 AND status = 'Active' THEN 1
                 ELSE 0
@@ -1401,6 +1459,7 @@ def search_suggestions():
     """, (like_q, like_q, like_q)).fetchall()
 
     conn.close()
+
 
     results = []
 
